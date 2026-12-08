@@ -10,6 +10,7 @@ import {
   MdRepeat,
   MdPlaylistAdd,
   MdDeleteOutline,
+  MdDeleteForever,
   MdVolumeDown,
   MdVolumeOff,
   MdVolumeUp,
@@ -53,6 +54,7 @@ export default function TrackPlayer({tracks, playlistId}: { tracks: Track[]; pla
   const [loop, setLoop] = useState(false);
   const [showPlaylistMenu, setShowPlaylistMenu] = useState<string | null>(null);
   const [userPlaylists, setUserPlaylists] = useState<{ id: string; name: string }[]>([]);
+  const [deletingTrackId, setDeletingTrackId] = useState<string | null>(null);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -320,6 +322,38 @@ export default function TrackPlayer({tracks, playlistId}: { tracks: Track[]; pla
     }
   };
 
+  const deleteTrack = async (track: Track) => {
+    if (busy || deletingTrackId) return;
+    if (!window.confirm(`Permanently delete “${track.title}”? This cannot be undone.`)) return;
+
+    setDeletingTrackId(track.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/tracks/${track.id}`, {method: "DELETE"});
+      if (!res.ok) throw new Error("Failed to delete track");
+
+      const removedIndex = currentTracks.findIndex((current) => current.id === track.id);
+      if (currentTrack?.id === track.id) {
+        audioRef.current?.pause();
+        if (audioRef.current) {
+          audioRef.current.src = "";
+          audioRef.current.load();
+        }
+        setCurrentIndex(null);
+        setIsPlaying(false);
+        setCurrentTime(0);
+        setDuration(0);
+      } else if (currentIndex !== null && removedIndex < currentIndex) {
+        setCurrentIndex(currentIndex - 1);
+      }
+      setCurrentTracks((current) => current.filter((item) => item.id !== track.id));
+    } catch {
+      setError("Failed to delete track.");
+    } finally {
+      setDeletingTrackId(null);
+    }
+  };
+
   return (
     <section
       className="rounded-3xl border border-cyan-500/30 bg-blue-950/40 backdrop-blur-xl shadow-xl shadow-purple-500/20 p-5">
@@ -565,6 +599,20 @@ export default function TrackPlayer({tracks, playlistId}: { tracks: Track[]; pla
                           title="Add to playlist"
                         >
                           <MdPlaylistAdd size={20}/>
+                        </button>
+                      )}
+                      {!playlistId && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void deleteTrack(track);
+                          }}
+                          disabled={busy || deletingTrackId !== null}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-blue-200/40 transition hover:bg-red-500/20 hover:text-red-400 disabled:opacity-40"
+                          title="Delete permanently"
+                          aria-label={`Delete ${track.title} permanently`}
+                        >
+                          <MdDeleteForever size={20}/>
                         </button>
                       )}
                     </div>
